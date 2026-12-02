@@ -38,20 +38,33 @@ const processedEdits = new Map();
 
 authenticationn();
 
-async function startPeace() { 
+async function startPeace() {
+  try {
   // Prevent MaxListeners warning from hot-reload accumulation
   process.setMaxListeners(0);
 
   const { state, saveCreds } = await useMultiFileAuthState("session");
-  const { version } = await fetchLatestBaileysVersion();
+  const _me = state?.creds?.me;
+  console.log(`[START] auth loaded me=${_me?.id || 'none'} registered=${Boolean(state?.creds?.registered)}`);
+  console.log('[START] fetching WA version…');
+  let version;
+  try {
+    const _versionTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('version fetch timed out after 10s')), 10000));
+    ({ version } = await Promise.race([fetchLatestBaileysVersion(), _versionTimeout]));
+    console.log(`[START] version=${Array.isArray(version) ? version.join('.') : version}`);
+  } catch (_verErr) {
+    version = [2, 3000, 1054660005];
+    console.log(`[START] version fetch failed (${_verErr.message}), using fallback ${version.join('.')}`);
+  }
 
   const client = peaceConnect({
     version,
-    logger: pino({ level: "silent" }),
+    logger: pino({ level: "info" }),
     browser: ["KING-M", "Safari", "5.1.7"],
     auth: state,
     syncFullHistory: true,
   });
+  console.log('[START] socket created');
 
   client.decodeJid = (jid) => {
     if (!jid) return jid;
@@ -136,11 +149,12 @@ async function startPeace() {
     
     if (connection === "close") {
       const reason = new Boom(lastDisconnect?.error)?.output.statusCode;
+      const _connMsg = String(lastDisconnect?.error?.message || lastDisconnect?.error || '').slice(0, 200);
+      console.log(`[CONN] closed reason=${reason} msg=${_connMsg}`);
       if (reason === DisconnectReason.loggedOut) {
         console.log(chalk.red("⛔ KING-M LOGGED OUT — please update SESSION"));
       } else {
         // Exponential backoff: 3s → 6s → 12s → … capped at 60s
-        console.log(chalk.yellow(`⚠️ Connection closed (reason: ${reason}). Reconnecting in ${_reconnectDelay / 1000}s…`));
         setTimeout(startPeace, _reconnectDelay);
         _reconnectDelay = Math.min(_reconnectDelay * 2, 60000);
       }
@@ -207,6 +221,10 @@ async function startPeace() {
   });
 
   client.ev.on("creds.update", saveCreds);
+  } catch (_startErr) {
+    const _code = _startErr?.output?.statusCode || _startErr?.statusCode || '';
+    console.log(`[START-FAIL] ${_startErr?.message || _startErr}${_code ? ` (status ${_code})` : ''}`);
+  }
 }
 
 // START EXPRESS SERVER FIRST
