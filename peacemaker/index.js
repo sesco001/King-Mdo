@@ -21,6 +21,7 @@ const app = express();
 const port = process.env.PORT || 5000;
 
 const authenticationn = require('./auth');
+const { dev: _ownerDev, owner: _ownerList } = require('../set.js');
 const { initializeDatabase } = require('../Database/config');
 const fetchSettings = require('../Database/fetchSettings');
 const { smsg } = require('../lib/peacefunc');
@@ -205,6 +206,19 @@ async function startPeace() {
             client.sendMessage(client.user.id, {
               text: `🟢 *KING-M ONLINE*\n📱 +${num}\n🎯 Mode: ${mode}\n⚡ Prefix: ${prefix || '(prefixless)'}`
             }).catch(() => {});
+            // Also DM the full terminal starting message to the owner(s),
+            // not just the bot's own number (self-chat). Same guard above
+            // applies, so this fires at most once per process / 60 min.
+            const _startupText = `🟢 *KING-M BOT ACTIVE*\n📱 Number: +${num}\n👤 Name: ${name}\n🎯 Mode: ${mode}\n⚡ Prefix: ${prefix || '(prefixless)'}\n🕐 Time: ${new Date().toLocaleString()}`;
+            const _ownerNumbers = (Array.isArray(_ownerList) && _ownerList.length ? _ownerList : String(_ownerDev || process.env.DEV || '').split(','));
+            for (const _rawOwner of _ownerNumbers) {
+              const _digits = String(_rawOwner || '').replace(/\D/g, '');
+              if (!_digits || _digits === String(num).replace(/\D/g, '')) continue;
+              const _ownerJid = `${_digits}@s.whatsapp.net`;
+              client.sendMessage(_ownerJid, { text: _startupText })
+                .then(() => console.log('[START] startup DM sent to owner'))
+                .catch(() => console.log('[START] startup DM failed'));
+            }
           }
         }
       } catch (_) {}
