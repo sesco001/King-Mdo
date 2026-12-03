@@ -6,7 +6,7 @@ const {
   jidDecode,
   getContentType,
   jidNormalizedUser
-} = require("wolfsocket");
+} = require("baileys");
 
 const pino = require("pino");
 const { Boom } = require("@hapi/boom");
