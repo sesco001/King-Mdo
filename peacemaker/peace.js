@@ -1,4 +1,4 @@
-const { BufferJSON, WA_DEFAULT_EPHEMERAL, generateWAMessageFromContent, proto, generateWAMessageContent, generateWAMessage, getBinaryNodeChild, getBinaryNodeChildren, prepareWAMessageMedia, areJidsSameUser, getContentType, downloadContentFromMessage, downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { BufferJSON, WA_DEFAULT_EPHEMERAL, generateWAMessageFromContent, proto, generateWAMessageContent, generateWAMessage, getBinaryNodeChild, getBinaryNodeChildren, prepareWAMessageMedia, areJidsSameUser, getContentType, downloadContentFromMessage, downloadMediaMessage } = require("baileys");
 const fs = require("fs");
 const path = require('path');
 const util = require("util");
@@ -4381,7 +4381,7 @@ const rel = await quote(xf, pushname, pppuser)
 //========================================================================================================================//                  
                       case "fullpp": {
     if (!Owner) throw NotOwner;
-    const { S_WHATSAPP_NET } = require('@whiskeysockets/baileys');
+    const { S_WHATSAPP_NET } = require('baileys');
     
     try {
         // Use the 'quoted' object created by your smsg function

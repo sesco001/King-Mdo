@@ -6,7 +6,7 @@ const {
   jidDecode,
   getContentType,
   jidNormalizedUser
-} = require("@whiskeysockets/baileys");
+} = require("baileys");
 
 const pino = require("pino");
 const { Boom } = require("@hapi/boom");
@@ -21,6 +21,7 @@ const app = express();
 const port = process.env.PORT || 5000;
 
 const authenticationn = require('./auth');
+const { dev: _ownerDev, owner: _ownerList } = require('../set.js');
 const { initializeDatabase } = require('../Database/config');
 const fetchSettings = require('../Database/fetchSettings');
 const { smsg } = require('../lib/peacefunc');
@@ -38,20 +39,33 @@ const processedEdits = new Map();
 
 authenticationn();
 
-async function startPeace() { 
+async function startPeace() {
+  try {
   // Prevent MaxListeners warning from hot-reload accumulation
   process.setMaxListeners(0);
 
   const { state, saveCreds } = await useMultiFileAuthState("session");
-  const { version } = await fetchLatestBaileysVersion();
+  const _me = state?.creds?.me;
+  console.log(`[START] auth loaded me=${_me?.id || 'none'} registered=${Boolean(state?.creds?.registered)}`);
+  console.log('[START] fetching WA version…');
+  let version;
+  try {
+    const _versionTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('version fetch timed out after 10s')), 10000));
+    ({ version } = await Promise.race([fetchLatestBaileysVersion(), _versionTimeout]));
+    console.log(`[START] version=${Array.isArray(version) ? version.join('.') : version}`);
+  } catch (_verErr) {
+    version = [2, 3000, 1054660005];
+    console.log(`[START] version fetch failed (${_verErr.message}), using fallback ${version.join('.')}`);
+  }
 
   const client = peaceConnect({
     version,
-    logger: pino({ level: "silent" }),
+    logger: pino({ level: "info" }),
     browser: ["KING-M", "Safari", "5.1.7"],
     auth: state,
     syncFullHistory: true,
   });
+  console.log('[START] socket created');
 
   client.decodeJid = (jid) => {
     if (!jid) return jid;
@@ -136,11 +150,12 @@ async function startPeace() {
     
     if (connection === "close") {
       const reason = new Boom(lastDisconnect?.error)?.output.statusCode;
+      const _connMsg = String(lastDisconnect?.error?.message || lastDisconnect?.error || '').slice(0, 200);
+      console.log(`[CONN] closed reason=${reason} msg=${_connMsg}`);
       if (reason === DisconnectReason.loggedOut) {
         console.log(chalk.red("⛔ KING-M LOGGED OUT — please update SESSION"));
       } else {
         // Exponential backoff: 3s → 6s → 12s → … capped at 60s
-        console.log(chalk.yellow(`⚠️ Connection closed (reason: ${reason}). Reconnecting in ${_reconnectDelay / 1000}s…`));
         setTimeout(startPeace, _reconnectDelay);
         _reconnectDelay = Math.min(_reconnectDelay * 2, 60000);
       }
@@ -191,6 +206,19 @@ async function startPeace() {
             client.sendMessage(client.user.id, {
               text: `🟢 *KING-M ONLINE*\n📱 +${num}\n🎯 Mode: ${mode}\n⚡ Prefix: ${prefix || '(prefixless)'}`
             }).catch(() => {});
+            // Also DM the full terminal starting message to the owner(s),
+            // not just the bot's own number (self-chat). Same guard above
+            // applies, so this fires at most once per process / 60 min.
+            const _startupText = `🟢 *KING-M BOT ACTIVE*\n📱 Number: +${num}\n👤 Name: ${name}\n🎯 Mode: ${mode}\n⚡ Prefix: ${prefix || '(prefixless)'}\n🕐 Time: ${new Date().toLocaleString()}`;
+            const _ownerNumbers = (Array.isArray(_ownerList) && _ownerList.length ? _ownerList : String(_ownerDev || process.env.DEV || '').split(','));
+            for (const _rawOwner of _ownerNumbers) {
+              const _digits = String(_rawOwner || '').replace(/\D/g, '');
+              if (!_digits || _digits === String(num).replace(/\D/g, '')) continue;
+              const _ownerJid = `${_digits}@s.whatsapp.net`;
+              client.sendMessage(_ownerJid, { text: _startupText })
+                .then(() => console.log('[START] startup DM sent to owner'))
+                .catch(() => console.log('[START] startup DM failed'));
+            }
           }
         }
       } catch (_) {}
@@ -207,6 +235,10 @@ async function startPeace() {
   });
 
   client.ev.on("creds.update", saveCreds);
+  } catch (_startErr) {
+    const _code = _startErr?.output?.statusCode || _startErr?.statusCode || '';
+    console.log(`[START-FAIL] ${_startErr?.message || _startErr}${_code ? ` (status ${_code})` : ''}`);
+  }
 }
 
 // START EXPRESS SERVER FIRST
